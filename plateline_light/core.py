@@ -682,6 +682,11 @@ def apply_lens(cam_data, item, settings):
             cam_data[FOCAL_RANGE_KEY] = f"{lo:g}-{hi:g}"
         if lens.get('note'):
             cam_data[LENS_NOTE_KEY] = lens['note']
+        # Shot metadata is copied through verbatim. Core deliberately does not
+        # know which fields exist: the reader names them, so Pro can learn new
+        # header attributes without this function changing.
+        for suffix, entry in (lens.get('shot') or {}).items():
+            cam_data["plateline_" + suffix] = entry['value']
 
     if lens and lens.get('focal_length'):
         cam_data.lens = lens['focal_length']
@@ -814,7 +819,10 @@ def create_cameras(context, items, settings):
         created += 1
         shot_counters[item.group] = shot_index + 1
 
-    scene.frame_end = frame
+    if created:
+        # `frame` is where the next clip would start. The scene ends on the last
+        # frame of the last plate, or playback runs into a frame with no plate.
+        scene.frame_end = frame - settings.clip_gap - 1
     context.view_layer.update()
     force_timeline_view_all(context)
     return created, skipped, from_metadata
@@ -948,7 +956,8 @@ class OT_ReorderSelectedCameras(Operator):
             place_marker(scene, camera, frame)
             frame += duration + settings.clip_gap
 
-        scene.frame_end = frame
+        # Last frame of the last plate, not the start of the slot after it.
+        scene.frame_end = frame - settings.clip_gap - 1
         force_timeline_view_all(context)
         self.report({'INFO'}, f"Reordered {len(cameras)} cameras.")
         return {'FINISHED'}
